@@ -290,8 +290,10 @@ const horiz = (f: Frame, v: Vec3) => toHorizontal(f, v[0], v[1], v[2]);
 function seen(f: Frame, v: Vec3): Vec3 {
   const h = horiz(f, v);
   const alt = Math.asin(Math.max(-1, Math.min(1, h[2]))) * DEG;
-  if (alt < -2 || alt > 30) return h;
-  const lift = (apparent(alt) - alt) * RAD;
+  if (alt <= -2 || alt > 30) return h;
+  // Below the horizon the lift fades to nothing by 2° down, so that a line crossing the horizon
+  // stays a line instead of jumping where refraction stops.
+  const lift = (alt >= 0 ? apparent(alt) - alt : (apparent(0) * (alt + 2)) / 2) * RAD;
   const c = Math.hypot(h[0], h[1]) || 1;
   const a = Math.asin(Math.max(-1, Math.min(1, h[2]))) + lift;
   return [(h[0] / c) * Math.cos(a), (h[1] / c) * Math.cos(a), Math.sin(a)];
@@ -330,7 +332,7 @@ function drawGround(ctx: CanvasRenderingContext2D, p: Projector, w: number, h: n
 
 function drawGrid(ctx: CanvasRenderingContext2D, p: Projector) {
   ctx.beginPath();
-  for (const alt of [15, 30, 45, 60, 75]) {
+  for (const alt of [10, 20, 30, 40, 50, 60, 70, 80]) {
     const ring: Vec3[] = [];
     for (let a = 0; a <= 360; a += 3) ring.push(horizontalVector(a, alt));
     polyline(ctx, p, ring);
@@ -343,6 +345,30 @@ function drawGrid(ctx: CanvasRenderingContext2D, p: Projector) {
   ctx.strokeStyle = 'rgb(140 170 220 / 0.16)';
   ctx.lineWidth = 1;
   ctx.stroke();
+}
+
+/** Each altitude circle's height, written where it is in view: at its leftmost point on the chart. */
+function drawGridLabels(ctx: CanvasRenderingContext2D, p: Projector) {
+  const mx = 6;
+  const my = 12;
+  ctx.font = '10.5px system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'bottom';
+  for (const alt of [10, 20, 30, 40, 50, 60, 70, 80]) {
+    let best: [number, number] | null = null;
+    for (let a = 0; a < 360; a += 0.5) {
+      const q = p.project(horizontalVector(a, alt), -0.6);
+      if (!q || q[0] < mx || q[0] > p.width - 40 || q[1] < my + 4 || q[1] > p.height - 4) continue;
+      if (!best || q[0] < best[0]) best = q;
+    }
+    if (!best) continue;
+    const text = `${alt}°`;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgb(5 8 18 / 0.7)';
+    ctx.strokeText(text, best[0] + 3, best[1] - 2);
+    ctx.fillStyle = 'rgb(160 190 235 / 0.7)';
+    ctx.fillText(text, best[0] + 3, best[1] - 2);
+  }
 }
 
 function drawCompass(ctx: CanvasRenderingContext2D, p: Projector) {
@@ -664,6 +690,7 @@ export function drawSky(ctx: CanvasRenderingContext2D, w: number, h: number, sce
   drawSolarSystem(ctx, p, scene, light, picks);
   drawGround(ctx, p, w, h, sunAlt, scene.layers.ground);
   drawCompass(ctx, p);
+  if (scene.layers.grid) drawGridLabels(ctx, p);
   // The frame only once the target is up; below the horizon it would lie on the ground.
   if (scene.camera && scene.layers.frame && horiz(f, scene.camera.centre)[2] > floor - 0.02) drawCameraFrame(ctx, p, f, scene.camera);
   if (scene.selected) drawSelected(ctx, p, f, scene.selected);
