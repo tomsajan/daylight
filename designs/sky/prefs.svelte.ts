@@ -1,6 +1,7 @@
 /**
  * Night Sky's own settings, kept in this browser: the camera and lens, the lowest altitude worth
- * photographing at, what the chart draws, how dark the sky is for meteors, and red night vision.
+ * photographing at, what the chart and the maps draw, how dark the sky is for meteors, and red night
+ * vision.
  */
 import { DEFAULT_CAMERA, type CameraSettings } from '$core/sky/camera';
 
@@ -28,6 +29,8 @@ export interface SkyPrefs {
   /** Night lights on the map, 0-1. */
   lightsOpacity: number;
   basemap: string;
+  /** What the cloud map shows. */
+  cloudLayers: { low: boolean; higher: boolean; fog: boolean; rain: boolean; above: boolean };
 }
 
 export const GROUPS: { id: string; name: string }[] = [
@@ -58,6 +61,7 @@ const DEFAULTS: SkyPrefs = {
   nightVision: false,
   lightsOpacity: 0.85,
   basemap: 'dark',
+  cloudLayers: { low: true, higher: false, fog: true, rain: true, above: true },
 };
 
 const KEY = 'daylight.sky.v1';
@@ -72,6 +76,7 @@ function load(): SkyPrefs {
       camera: { ...DEFAULTS.camera, ...saved.camera, custom: { ...DEFAULTS.camera.custom, ...saved.camera?.custom } },
       layers: { ...DEFAULTS.layers, ...saved.layers },
       groups: { ...DEFAULTS.groups, ...saved.groups },
+      cloudLayers: { ...DEFAULTS.cloudLayers, ...saved.cloudLayers },
     };
   } catch {
     return structuredClone(DEFAULTS);

@@ -130,6 +130,12 @@ Both:
   under the timeline (high over mid over low, grey as thick as the cover, fog in amber), for up to 16 days ahead.
   The night's summary gives the clear hours in the dark and the average cover by layer, and calls out an inversion:
   low cloud or fog under a clear sky, which higher ground may be above.
+- **Cloud map:** stay or go up. The forecast over the area in view (low cloud, higher cloud, fog, rain or snow) at
+  the hour on the timeline, from a grid of points blended between, over the relief. From the air above the place
+  (temperature, humidity and cloud at the model's pressure levels up to 3 km) it estimates the top of the low cloud
+  or fog and the inversion over it, draws the ground above that top in green, says whether the place is above it,
+  and marks the nearest ground that is. A small profile of temperature against height shows where the estimate
+  comes from. With no cloud yet but damp air under an inversion, it warns that fog may form in the valleys.
 - **Dark sites map:** the lights of the Earth at night as a satellite sees them (NASA's VIIRS Night Lights), over a
   background map, to find a spot far from towns; click to move the place there. A link opens
   [lightpollutionmap.info](https://www.lightpollutionmap.info) at the place, for the sky's measured brightness.
@@ -152,6 +158,8 @@ place, unless the terrain is switched off. Night Sky's map of dark sites loads t
 night lights tiles from [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api);
 opening a target asks [Wikipedia's API](https://en.wikipedia.org/api/rest_v1/) for its article's summary and picture,
 and the place (rounded to about a kilometre) goes to [Open-Meteo](https://open-meteo.com) for the cloud forecast.
+The cloud map also asks Open-Meteo for the air above the place and for a grid of up to 14 × 14 points over the area
+in view, and loads elevation tiles for the relief and the search for higher ground.
 
 Mapy.com needs an API key, free for modest use at [developer.mapy.com](https://developer.mapy.com). Either enter it
 on the page, where it stays in that browser, or build with `VITE_MAPY_API_KEY=...`. A key built into a public site
@@ -217,10 +225,12 @@ src/core/            shared engine, used by every design
   geo/               places, time zone lookup, geocoding, "where am I"
   eclipse/           solar eclipses 1980-2100 from Besselian elements: local circumstances, central line, limits,
                      and the same maths in GLSL for drawing them per pixel; lunar eclipses 1980-2100
-  terrain/           elevation tiles, the skyline from a point, and the Sun or Moon against it
+  terrain/           elevation tiles, the skyline from a point, the Sun or Moon against it, the nearest ground
+                     above a height
   sky/               the night sky: star, constellation, Milky Way and deep-sky catalogues, the sky from a place
                      (astronomy-engine), nights, targets through a night and a year, camera fields and exposure rules,
-                     meteor showers and their rates, the cloud forecast, the sky chart's projection
+                     meteor showers and their rates, the cloud forecast, the air above a place and the low
+                     cloud's top, the forecast over an area, the sky chart's projection
   map/               background maps for the MapLibre pages, and the offline world map
   state/             app state (places, time, simulation), persisted settings and panel sizes, URL sync
   globe/             Three.js globe renderer + Svelte wrapper; detail.ts: the sharper tiles when zoomed in
@@ -229,7 +239,8 @@ src/core/            shared engine, used by every design
   offline/           service worker registration, offline storage size and clearing
 designs/<name>/      one folder per design; each is its own page at /designs/<name>/
 designs/eclipse/     the Eclipses page: MapLibre map, the eclipse layer drawn per pixel, panels and sky views
-designs/sky/         the Night Sky page: the sky chart, the night timeline, targets, camera, the dark sites map
+designs/sky/         the Night Sky page: the sky chart, the night timeline, targets, camera, the dark sites and
+                     cloud maps
 scripts/             fetch-eclipses.mjs: downloads NASA's eclipse data and ΔT, writes src/core/eclipse/data/;
                      fetch-world.mjs: the offline world map; fetch-sky.mjs: the night sky's catalogues, written to
                      src/core/sky/data/; make-icons.py: draws the app icons;

@@ -1,7 +1,8 @@
 <!--
   Night Sky: planning astrophotography for a place and a night. How dark it gets and when, the
   Moon, what is up and for how long, the sky itself with the camera's frame on the chosen
-  target, and a map of the lights on the ground to find a dark spot.
+  target, a map of the lights on the ground to find a dark spot, and a map of the cloud forecast
+  that tells whether higher ground is above the low cloud or fog.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
@@ -13,11 +14,15 @@
   import Splitter from '$core/components/Splitter.svelte';
   import { clamp, panelSizes } from '$core/state/layout.svelte';
   import '$core/components/controls.css';
-  import { BASEMAPS } from '$core/map/basemaps';
+  import { BASEMAPS, mapyKey, saveMapyKey } from '$core/map/basemaps';
   import { nightOf, nextMoons, totalMs, type Night } from '$core/sky/night';
   import { TARGETS, findTarget, targetNow, targetVector, visibility, yearNights, yearVisibility, type Target, type YearNights } from '$core/sky/targets';
   import { field } from '$core/sky/camera';
   import { WEATHER_CREDIT, fetchForecast, summarize, type Forecast } from '$core/sky/weather';
+  import { fetchProfile, layering, lineOver, profileHour, type Profile } from '$core/sky/profile';
+  import { fetchGrid, latticeFor, type Bounds, type Grid } from '$core/sky/cloudgrid';
+  import { nearestAbove, tilesAround, type Spot } from '$core/terrain/above';
+  import { ElevationTiles, TERRAIN_CREDIT, fetchTerrarium, tileAt } from '$core/terrain/tiles';
   import { bestOfSpan, bestRate, peakNear, showerRates, solarLongitude, zhrAt } from '$core/sky/showers';
   import type { Vec3 } from '$core/sky/frame';
   import { CONSTELLATION_CREDIT, DSO_CREDIT, MILKY_WAY_CREDIT, STAR_CREDIT } from '$core/sky/catalog';
@@ -31,7 +36,8 @@
   import TargetList from './TargetList.svelte';
   import TargetDetails from './TargetDetails.svelte';
   import CameraPanel from './CameraPanel.svelte';
-  import LightMap from './LightMap.svelte';
+  import SiteMap from './SiteMap.svelte';
+  import CloudCard from './CloudCard.svelte';
 
   persistPrefs();
 
@@ -92,12 +98,10 @@
     fetchForecast(lat, lon).then((f) => current && (forecast = f));
     return () => (current = false);
   });
-  /** The forecast over the night's dark hours, or from sunset to sunrise when it does not get dark. */
-  const clouds = $derived.by(() => {
-    if (!forecast) return null;
-    const spans = night.dark.length ? night.dark : [{ start: night.sunset ?? night.start, end: night.sunrise ?? night.end }];
-    return summarize(forecast, spans);
-  });
+  /** The night's dark hours, or from sunset to sunrise when it does not get dark. */
+  const darkSpans = $derived(night.dark.length ? night.dark : [{ start: night.sunset ?? night.start, end: night.sunrise ?? night.end }]);
+  /** The forecast over the dark hours. */
+  const clouds = $derived(forecast ? summarize(forecast, darkSpans) : null);
 
   /** When a night's sky is at its best to look at: the start of the dark, or its darkest moment. */
   const nightStart = (n: Night) => n.dark[0]?.start ?? n.darkest.time;
@@ -190,10 +194,10 @@
 
   // --- The chart --------------------------------------------------------------------------------
 
-  let tab = $state<'sky' | 'map'>('sky');
+  let tab = $state<'sky' | 'map' | 'clouds'>('sky');
   let view = $state<View>({ az: 180, alt: 90, fov: 186 });
   let chart: SkyChart | undefined = $state();
-  let lightMap: LightMap | undefined = $state();
+  let siteMap: SiteMap | undefined = $state();
   const fieldNow = $derived(field(prefs.camera));
   /** The frame moved off the target by dragging it, a J2000 direction; null while it is centred on the target. */
   let frameCentre = $state<Vec3 | null>(null);
@@ -258,6 +262,136 @@
   });
   const moonlessMs = $derived(totalMs(night.moonless));
 
+  // --- The cloud map ----------------------------------------------------------------------------
+
+  function showTab(t: typeof tab) {
+    tab = t;
+    if (t !== 'sky') requestAnimationFrame(() => siteMap?.resize());
+  }
+
+  /** The air above the place through the night: for the cloud map, or when the night has low cloud or fog. */
+  let profile = $state<Profile | null>(null);
+  let profileLoading = $state(false);
+  const wantProfile = $derived(tab === 'clouds' || !!clouds?.inversion || !!clouds?.fog);
+  $effect(() => {
+    if (!wantProfile) return;
+    const { lat, lon } = planSite;
+    const { start, end } = night;
+    let current = true;
+    profileLoading = true;
+    fetchProfile(lat, lon, start, end).then((p) => {
+      if (!current) return;
+      profile = p;
+      profileLoading = false;
+    });
+    return () => (current = false);
+  });
+  const profileNow = $derived(profile ? profileHour(profile, app.time) : null);
+  const layerNow = $derived(profile && profileNow ? layering(profileNow, profile.ground) : null);
+  const line = $derived(layerNow?.line ?? null);
+  /** The low cloud's usual top over the dark hours. */
+  const nightLine = $derived(profile ? lineOver(profile, darkSpans) : null);
+
+  // The ground at the place, and the nearest ground above the line.
+  const SEARCH_RADIUS = 50_000;
+  const terrain = new ElevationTiles(fetchTerrarium, 64);
+  let placeGround = $state<number | null>(null);
+  let spot = $state<Spot | null>(null);
+  let searching = $state(false);
+  $effect(() => {
+    if (tab !== 'clouds') return;
+    const { lat, lon } = planSite;
+    let current = true;
+    terrain
+      .ensure([tileAt(lat, lon, 12)])
+      .then(() => current && (placeGround = terrain.elevation(lat, lon, 12)))
+      .catch(() => current && (placeGround = null));
+    return () => (current = false);
+  });
+  /** Ground counts as above with 100 m to spare, in steps of 25 m so the search is not redone for every hour. */
+  const wanted = $derived(line === null ? null : Math.round((line + 100) / 25) * 25);
+  $effect(() => {
+    const h = wanted;
+    const { lat, lon } = planSite;
+    if (tab !== 'clouds' || h === null) {
+      spot = null;
+      searching = false;
+      return;
+    }
+    let current = true;
+    searching = true;
+    const timer = setTimeout(() => {
+      terrain
+        .ensure(tilesAround(lat, lon, SEARCH_RADIUS, 9))
+        .then(() => {
+          if (!current) return;
+          spot = nearestAbove((a, b) => terrain.elevation(a, b, 9), lat, lon, h, SEARCH_RADIUS);
+          searching = false;
+        })
+        .catch(() => {
+          if (!current) return;
+          spot = null;
+          searching = false;
+        });
+    }, 200);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  });
+
+  // The forecast over the area in view.
+  let mapView = $state<{ bounds: Bounds; zoom: number } | null>(null);
+  let grid = $state<Grid | null>(null);
+  let gridState = $state<'zoom' | 'loading' | 'none' | 'ok'>('loading');
+  $effect(() => {
+    if (tab !== 'clouds' || !mapView) return;
+    const lattice = mapView.zoom >= 5 ? latticeFor(mapView.bounds) : null;
+    if (!lattice) {
+      gridState = 'zoom';
+      return;
+    }
+    const { start, end } = night;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => {
+      gridState = 'loading';
+      fetchGrid(lattice, start, end, ctrl.signal)
+        .then((g) => {
+          grid = g;
+          gridState = g ? 'ok' : 'none';
+        })
+        .catch(() => {});
+    }, 300);
+    return () => {
+      clearTimeout(timer);
+      ctrl.abort();
+    };
+  });
+  const gridNote = $derived.by(() => {
+    if (!mapView) return '';
+    if (gridState === 'zoom') return 'Zoom in to see the forecast over the area.';
+    if (gridState === 'loading') return 'Loading the forecast over the area…';
+    if (gridState === 'none' || !grid) return 'No forecast over the area for this night.';
+    if (app.time < grid.start || app.time >= grid.start + grid.hours * HOUR) return 'No forecast over the area for this hour.';
+    const km = grid.lattice.step * 111;
+    const points = `Forecast at points about ${km < 10 ? km.toFixed(1) : Math.round(km)} km apart, blended between.`;
+    // The model's hills are smoothed over a few kilometres: its cloud lies over hilltops that stand above it.
+    return line !== null && prefs.cloudLayers.above
+      ? `${points} The model smooths the hills, so its cloud also covers hilltops above the cloud's top: where they are green, trust the green.`
+      : points;
+  });
+
+  // Mapy.com's maps need an API key: the build's, or one entered here (shared with the Eclipses page).
+  let keyInput = $state('');
+  let keyVersion = $state(0);
+  const apiKey = $derived((void keyVersion, mapyKey()));
+  const needsKey = $derived(!!BASEMAPS.find((b) => b.id === prefs.basemap)?.mapy && !apiKey);
+  function saveKey() {
+    saveMapyKey(keyInput.trim());
+    keyInput = '';
+    keyVersion++;
+  }
+
   // Light, dark or following the system; shared with the other apps.
   const THEME_ORDER = ['auto', 'light', 'dark'] as const;
   const THEME_TITLES = {
@@ -267,6 +401,25 @@
   };
   const cycleTheme = () => (settings.theme = THEME_ORDER[(THEME_ORDER.indexOf(settings.theme) + 1) % 3]);
 </script>
+
+{#snippet basemapPicker()}
+  <select class="dl-input" bind:value={prefs.basemap} aria-label="Background map">
+    {#each BASEMAPS as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+  </select>
+  {#if needsKey}
+    <form
+      class="key"
+      onsubmit={(ev) => {
+        ev.preventDefault();
+        saveKey();
+      }}
+    >
+      <span>Mapy.com needs an API key (free at <a href="https://developer.mapy.com/" target="_blank" rel="noopener">developer.mapy.com</a>); it stays in this browser.</span>
+      <input class="dl-input" bind:value={keyInput} placeholder="API key" aria-label="Mapy.com API key" />
+      <button class="dl-btn" type="submit">Use</button>
+    </form>
+  {/if}
+{/snippet}
 
 <div class="app" data-theme={theme} style:--panel-width={panelWidth ? `${panelWidth}px` : undefined}>
   <aside class="panel" bind:this={panelEl}>
@@ -300,7 +453,7 @@
     <PlaceSearch
       onselect={(p) => {
         app.replaceSelected(p);
-        lightMap?.flyTo(p.lat, p.lon);
+        siteMap?.flyTo(p.lat, p.lon);
       }}
     />
 
@@ -358,7 +511,8 @@
           <dd>
             {#if clouds.clearHours === clouds.hours}<b class="good">Clear</b>{:else if clouds.clearHours > 0}<b class="good">{clouds.clearHours} h clear</b> of {clouds.hours}{:else}<span class="warn">No clear hours</span>{/if}
             · low {Math.round(clouds.low)}%, mid {Math.round(clouds.mid)}%, high {Math.round(clouds.high)}%{clouds.fog ? ' · fog' : ''}
-            {#if clouds.inversion}<br /><span class="warn">Low cloud or fog under a clear sky:</span> an inversion; higher ground may be above it.{/if}
+            {#if clouds.inversion}<br /><span class="warn">Low cloud or fog under a clear sky:</span> an inversion; higher ground may be above it{nightLine !== null ? `, from about ${Math.round(nightLine / 10) * 10} m` : ''}.{/if}
+            <button class="link" onclick={() => showTab('clouds')}>Cloud map</button>
           </dd>
         {/if}
         {#if activeShowers.length}
@@ -403,7 +557,7 @@
         Sun, Moon and planets: <a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener">astronomy-engine</a>. {STAR_CREDIT}
         {CONSTELLATION_CREDIT}
         {MILKY_WAY_CREDIT}
-        {DSO_CREDIT} {WEATHER_CREDIT} Meteor showers: IMO working list, profiles after Jenniskens (1994). Night lights: NASA GIBS, VIIRS 2016.
+        {DSO_CREDIT} {WEATHER_CREDIT} {TERRAIN_CREDIT}. Meteor showers: IMO working list, profiles after Jenniskens (1994). Night lights: NASA GIBS, VIIRS 2016.
       </p>
       <OfflineStorage />
     </footer>
@@ -421,16 +575,9 @@
     </div>
     <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="View">
-        <button role="tab" aria-selected={tab === 'sky'} class:on={tab === 'sky'} onclick={() => (tab = 'sky')}>Sky</button>
-        <button
-          role="tab"
-          aria-selected={tab === 'map'}
-          class:on={tab === 'map'}
-          onclick={() => {
-            tab = 'map';
-            requestAnimationFrame(() => lightMap?.resize());
-          }}>Dark sites map</button
-        >
+        <button role="tab" aria-selected={tab === 'sky'} class:on={tab === 'sky'} onclick={() => showTab('sky')}>Sky</button>
+        <button role="tab" aria-selected={tab === 'map'} class:on={tab === 'map'} onclick={() => showTab('map')}>Dark sites map</button>
+        <button role="tab" aria-selected={tab === 'clouds'} class:on={tab === 'clouds'} onclick={() => showTab('clouds')}>Cloud map</button>
       </div>
       {#if tab === 'sky'}
         <div class="layers">
@@ -451,11 +598,20 @@
           <button class="dl-btn dl-btn--icon" onclick={() => chart?.zoom(1 / 1.5)} aria-label="Zoom in">+</button>
           <button class="dl-btn dl-btn--icon" onclick={() => chart?.zoom(1.5)} aria-label="Zoom out">−</button>
         </div>
+      {:else if tab === 'clouds'}
+        <div class="layers">
+          {@render basemapPicker()}
+          <label><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.low} /> Low cloud</label>
+          <label title="Mid and high cloud"><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.higher} /> Higher cloud</label>
+          <label><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.fog} /> Fog</label>
+          <label><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.rain} /> Rain or snow</label>
+          <label title="The ground above the low cloud's top, estimated from the air above the place"
+            ><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.above} /> Above the cloud</label
+          >
+        </div>
       {:else}
         <div class="layers">
-          <select class="dl-input" bind:value={prefs.basemap} aria-label="Background map">
-            {#each BASEMAPS.filter((b) => !b.mapy) as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-          </select>
+          {@render basemapPicker()}
           <label>Lights <input type="range" min="0" max="1" step="0.05" bind:value={prefs.lightsOpacity} aria-label="Night lights opacity" /></label>
         </div>
         {#if place}
@@ -484,19 +640,44 @@
         />
         <p class="when">{formatDate(civilDateOf(app.time, scale), 'medium')} {clock(app.time)}{app.live ? ' · now' : ''}</p>
       </div>
-      <div class="pane" hidden={tab !== 'map'}>
-        <LightMap
-          bind:this={lightMap}
+      <div class="pane" hidden={tab === 'sky'}>
+        <SiteMap
+          bind:this={siteMap}
+          mode={tab === 'clouds' ? 'clouds' : 'lights'}
           place={place ? { lat: place.lat, lon: place.lon } : null}
           basemap={prefs.basemap}
+          {apiKey}
           lightsOpacity={prefs.lightsOpacity}
+          {grid}
+          time={app.time}
+          cloudLayers={prefs.cloudLayers}
+          {line}
+          {spot}
           onpick={(lat, lon) => app.pickPoint(lat, lon)}
           onmove={(lat, lon) => app.movePoint(lat, lon)}
+          onview={(bounds, zoom) => (mapView = { bounds, zoom })}
         />
-        <p class="maplegend">
-          Lights of the Earth at night seen from space (NASA, VIIRS 2016): the light that brightens the sky. Look for a spot far from the bright patches, and
-          with the brightest towns away from the part of the sky to photograph. Click the map to move the place.
-        </p>
+        {#if tab === 'map'}
+          <p class="maplegend">
+            Lights of the Earth at night seen from space (NASA, VIIRS 2016): the light that brightens the sky. Look for a spot far from the bright patches, and
+            with the brightest towns away from the part of the sky to photograph. Click the map to move the place.
+          </p>
+        {:else}
+          <CloudCard
+            hour={profileNow}
+            layering={layerNow}
+            modelGround={profile?.ground ?? 0}
+            {placeGround}
+            {spot}
+            {searching}
+            radius={SEARCH_RADIUS}
+            loading={profileLoading}
+            when="{formatDate(civilDateOf(app.time, scale), 'short')} {clock(app.time)}"
+            {gridNote}
+            layers={prefs.cloudLayers}
+            onspot={() => spot && siteMap?.fit(planSite, spot)}
+          />
+        {/if}
       </div>
     </div>
     <div class="timeline">
@@ -738,6 +919,20 @@
   .zoom .dl-btn {
     height: 32px;
     min-width: 32px;
+  }
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    max-width: 520px;
+  }
+  .key a {
+    color: var(--accent);
+  }
+  .key input {
+    height: 32px;
+    width: 160px;
   }
   .external {
     height: 32px;
