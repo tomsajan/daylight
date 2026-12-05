@@ -7,6 +7,7 @@ import { CONSTELLATIONS, DSOS, MILKY_WAY, STARS, STAR_NAMES, STAR_VECTORS, starC
 import { PLANETS, angularDiameter, apparent, bodyLight, bodyVector, toHorizontal, type Frame, type Planet, type Site, type Vec3 } from '$core/sky/frame';
 import { Projector, ellipseOutline, frameOutline, horizontalVector, type View } from '$core/sky/projection';
 import { GALACTIC_CENTRE } from '$core/sky/targets';
+import { SHOWERS, radiantAt, solarLongitude, zhrAt } from '$core/sky/showers';
 
 const DEG = 180 / Math.PI;
 const RAD = Math.PI / 180;
@@ -27,6 +28,8 @@ export interface SkyLayers {
   ground: boolean;
   /** Daylight, twilight and moonlight brighten the sky; off, the sky is always dark. */
   atmosphere: boolean;
+  /** The radiants of the meteor showers active at the time. */
+  meteors: boolean;
 }
 
 export interface FrameSpec {
@@ -665,6 +668,73 @@ function drawCameraFrame(ctx: CanvasRenderingContext2D, p: Projector, f: Frame, 
   }
 }
 
+/**
+ * The radiants of the showers active at the time, each with streaks pointing away from it the way
+ * its meteors fly; the stronger the shower, the more streaks. Faint ones only when selected.
+ */
+function drawMeteors(ctx: CanvasRenderingContext2D, p: Projector, f: Frame, ms: number, picks: Pickable[], selected: string | null, names: boolean) {
+  const lambda = solarLongitude(ms);
+  for (const s of SHOWERS) {
+    const zhr = zhrAt(s, lambda);
+    if (zhr < 2 && s.name !== selected) continue;
+    if (zhr <= 0) continue;
+    const r = seen(f, radiantAt(s, lambda));
+    if (r[2] < floor && s.name !== selected) continue;
+    const q = p.project(r, -0.6);
+    if (!q) continue;
+    // Two directions across the sky at the radiant, to lay the streaks out around it.
+    const up: Vec3 = Math.abs(r[2]) > 0.99 ? [1, 0, 0] : [0, 0, 1];
+    let e1: Vec3 = [r[1] * up[2] - r[2] * up[1], r[2] * up[0] - r[0] * up[2], r[0] * up[1] - r[1] * up[0]];
+    const n1 = Math.hypot(...e1);
+    e1 = [e1[0] / n1, e1[1] / n1, e1[2] / n1];
+    const e2: Vec3 = [r[1] * e1[2] - r[2] * e1[1], r[2] * e1[0] - r[0] * e1[2], r[0] * e1[1] - r[1] * e1[0]];
+    const at = (theta: number, d: number): Vec3 => {
+      const c = Math.cos(d * RAD);
+      const sn = Math.sin(d * RAD);
+      const ct = Math.cos(theta);
+      const st = Math.sin(theta);
+      return [r[0] * c + (e1[0] * ct + e2[0] * st) * sn, r[1] * c + (e1[1] * ct + e2[1] * st) * sn, r[2] * c + (e1[2] * ct + e2[2] * st) * sn];
+    };
+    const count = Math.max(4, Math.min(12, Math.round(3 + zhr / 15)));
+    const dim = below(r) ? 0.45 : 1;
+    ctx.lineCap = 'round';
+    for (let k = 0; k < count; k++) {
+      const theta = (k / count) * Math.PI * 2 + 0.4;
+      // Streaks of different lengths and distances, the same each time.
+      const d0 = 5 + ((k * 7) % 5) * 1.6;
+      const d1 = d0 + 6 + ((k * 3) % 4) * 2.5;
+      const a = p.project(at(theta, d0), -0.6);
+      const b = p.project(at(theta, d1), -0.6);
+      if (!a || !b || Math.hypot(b[0] - a[0], b[1] - a[1]) > Math.max(p.width, p.height)) continue;
+      const g = ctx.createLinearGradient(a[0], a[1], b[0], b[1]);
+      g.addColorStop(0, 'rgb(140 220 255 / 0)');
+      g.addColorStop(1, `rgb(190 240 255 / ${0.85 * dim})`);
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(a[0], a[1]);
+      ctx.lineTo(b[0], b[1]);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    ctx.strokeStyle = `rgb(150 225 255 / ${0.9 * dim})`;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(q[0], q[1], 4, 0, Math.PI * 2);
+    ctx.stroke();
+    const label = `${s.name} · ZHR ${zhr < 10 ? zhr.toFixed(1) : Math.round(zhr)}`;
+    // The selected one is labelled as the target.
+    if (names && s.name !== selected) {
+      ctx.font = '11px system-ui, sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = `rgb(170 230 255 / ${0.85 * dim})`;
+      ctx.fillText(label, q[0] + 8, q[1] - 8);
+    }
+    picks.push({ id: s.name, x: q[0], y: q[1], label });
+  }
+}
+
 /** Draws the whole chart; returns what a click can pick. */
 export function drawSky(ctx: CanvasRenderingContext2D, w: number, h: number, scene: SkyScene): Pickable[] {
   const p = new Projector(scene.view, w, h);
@@ -688,6 +758,7 @@ export function drawSky(ctx: CanvasRenderingContext2D, w: number, h: number, sce
   if (scene.layers.milkyWay) drawCore(ctx, p, f, picks, scene.layers.names);
   if (scene.layers.deepSky) drawDeepSky(ctx, p, f, picks, scene.selected?.id ?? null);
   drawSolarSystem(ctx, p, scene, light, picks);
+  if (scene.layers.meteors) drawMeteors(ctx, p, f, scene.ms, picks, scene.selected?.id ?? null, scene.layers.names);
   drawGround(ctx, p, w, h, sunAlt, scene.layers.ground);
   drawCompass(ctx, p);
   if (scene.layers.grid) drawGridLabels(ctx, p);

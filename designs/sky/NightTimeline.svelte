@@ -1,6 +1,7 @@
 <!--
   The night from dusk to dawn: how dark the sky is through it, when the Moon is up, the
-  selected target's altitude, and the hours that are dark, moonless and have it high enough.
+  selected target's altitude, and the hours that are dark, moonless and have it high enough. For a
+  meteor shower, the meteors to expect each hour, on a scale of their own on the right.
   Click or drag to set the time.
 -->
 <script lang="ts">
@@ -20,15 +21,17 @@
     /** The target's spans that are dark, moonless and above minAlt. */
     windows: Interval[];
     minAlt: number;
+    /** For a meteor shower: the expected meteors an hour at each sample. */
+    rate?: Float32Array | null;
     onpick: (ms: number) => void;
   }
-  let { night, scale, hourCycle, time, target, targetName, windows, minAlt, onpick }: Props = $props();
+  let { night, scale, hourCycle, time, target, targetName, windows, minAlt, rate = null, onpick }: Props = $props();
 
   let wrap: HTMLDivElement;
   let canvas: HTMLCanvasElement;
   let width = $state(0);
   const height = 150;
-  const PAD = { left: 34, right: 10, top: 18, bottom: 34 };
+  const PAD = $derived({ left: 34, right: rate ? 34 : 10, top: 18, bottom: 34 });
   const ALT_MIN = -15;
   const ALT_MAX = 90;
   const HOUR = 3_600_000;
@@ -77,6 +80,16 @@
       pen = true;
     }
   }
+
+  /** The meteors' scale: a round number at or above the night's highest rate. */
+  const rateMax = $derived.by(() => {
+    if (!rate) return 1;
+    let m = 0;
+    for (let i = 0; i < rate.length; i++) if (night.times[i] >= span[0] && night.times[i] <= span[1]) m = Math.max(m, rate[i]);
+    for (const step of [5, 10, 20, 50, 100, 150, 200, 300, 500, 1000]) if (m <= step) return step;
+    return Math.ceil(m / 1000) * 1000;
+  });
+  const yRate = (v: number) => height - PAD.bottom - (Math.min(v, rateMax) / rateMax) * (height - PAD.top - PAD.bottom);
 
   function draw() {
     if (!canvas || !width) return;
@@ -129,6 +142,39 @@
     for (const d of night.moonless) {
       ctx.fillStyle = '#62d394';
       ctx.fillRect(x(d.start), top - 7, x(d.end) - x(d.start), 4);
+    }
+
+    // Meteors an hour, filled, with their scale on the right.
+    if (rate) {
+      ctx.beginPath();
+      let first = -1;
+      let last = -1;
+      for (let i = 0; i < night.times.length; i++) {
+        const t = night.times[i];
+        if (t < span[0] || t > span[1]) continue;
+        if (first < 0) {
+          first = i;
+          ctx.moveTo(x(t), bottom);
+        }
+        ctx.lineTo(x(t), yRate(rate[i]));
+        last = i;
+      }
+      if (last >= 0) {
+        ctx.lineTo(x(night.times[last]), bottom);
+        ctx.closePath();
+        ctx.fillStyle = 'rgb(120 210 255 / 0.28)';
+        ctx.fill();
+        ctx.strokeStyle = '#8fdcff';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+      ctx.font = '10.5px system-ui, sans-serif';
+      ctx.fillStyle = 'rgb(160 220 255 / 0.85)';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      for (const v of [0, rateMax / 2, rateMax]) ctx.fillText(`${v}`, width - PAD.right + 4, yRate(v));
+      ctx.textBaseline = 'top';
+      ctx.fillText('/h', width - PAD.right + 4, yRate(rateMax) + 8);
     }
 
     // The Sun, over the whole day.
@@ -225,12 +271,13 @@
     item('rgb(150 160 190 / 0.8)', 'Dark, Moon up');
     item('rgb(235 235 225 / 0.8)', 'Moon', true);
     if (wholeDay) item('rgb(255 150 70 / 0.9)', 'Sun', true);
-    if (target) item('#ffd25e', targetName);
+    if (target) item('#ffd25e', rate ? `${targetName}' radiant` : targetName);
+    if (rate) item('#8fdcff', 'Meteors an hour');
   }
 
   let queued = 0;
   $effect(() => {
-    void [night, time, target, windows, minAlt, width, hourCycle, scale, targetName, span, wholeDay];
+    void [night, time, target, windows, minAlt, width, hourCycle, scale, targetName, span, wholeDay, rate, rateMax, PAD];
     if (!queued)
       queued = requestAnimationFrame(() => {
         queued = 0;
@@ -253,7 +300,8 @@
     if (t < span[0] || t > span[1]) return (hover = null);
     const i = Math.max(0, Math.min(night.times.length - 1, Math.round((t - night.start) / (night.times[1] - night.times[0]))));
     const parts = [formatClock(t, scale, hourCycle), `Sun ${Math.round(night.sunAlt[i])}°`, `Moon ${Math.round(night.moonAlt[i])}°`];
-    if (target) parts.push(`${targetName} ${Math.round(target[i])}°`);
+    if (target) parts.push(`${rate ? 'radiant' : targetName} ${Math.round(target[i])}°`);
+    if (rate) parts.push(`about ${rate[i] < 10 ? rate[i].toFixed(1) : Math.round(rate[i])} meteors an hour`);
     hover = { x: e.offsetX, text: parts.join(' · ') };
   }
 

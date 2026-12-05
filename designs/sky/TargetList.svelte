@@ -10,7 +10,7 @@
   import { DSO_COLORS } from './draw';
 
   interface Props {
-    rows: { target: Target; vis: Visibility }[];
+    rows: { target: Target; vis: Visibility; meteors?: { best: { time: number; rate: number }; zhr: number } }[];
     /** The night's moonless dark, ms, for the bars' scale. */
     darkMs: number;
     selectedId: string | null;
@@ -27,13 +27,15 @@
   let onlyUp = $state(true);
 
   const SOLAR_COLOR = '#e8e6df';
-  const color = (t: Target) => DSO_COLORS[t.group] ?? (t.kind === 'core' ? '#ffecc8' : SOLAR_COLOR);
+  const color = (t: Target) => DSO_COLORS[t.group] ?? (t.kind === 'core' ? '#ffecc8' : t.kind === 'shower' ? '#8fdcff' : SOLAR_COLOR);
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter(({ target: t, vis }) => {
+    return rows.filter(({ target: t, vis, meteors }) => {
       if (q) return `${t.title} ${t.dso?.desig ?? ''} ${t.typeName} ${t.constellation}`.toLowerCase().includes(q.replace(/^m\s+/, 'm'));
       if (!prefs.groups[listGroup(t.group)]) return false;
+      // A shower only while it is active.
+      if (meteors && meteors.zhr < 1) return false;
       return !onlyUp || vis.darkMs > 0;
     });
   });
@@ -59,7 +61,7 @@
   </div>
   <p class="note">By the hours each is above {prefs.minAlt}° in the dark with the Moon down (green), then with it up (grey).</p>
   <ol>
-    {#each shown as { target: t, vis } (t.id)}
+    {#each shown as { target: t, vis, meteors } (t.id)}
       <li>
         <button class:on={t.id === selectedId} onclick={() => onselect(t.id)}>
           <span class="dot" style:background={color(t)}></span>
@@ -68,7 +70,9 @@
             <small>{t.typeName}{t.constellation ? ` · ${t.constellation}` : ''}{t.mag !== null ? ` · mag ${t.mag.toFixed(1)}` : ''}</small>
           </span>
           <span class="when">
-            {#if vis.darkMs > 0}
+            {#if meteors}
+              <small>{meteors.zhr <= 0 ? 'Not active' : meteors.best.rate >= 0.5 ? `about ${Math.round(meteors.best.rate)}/h at ${formatClock(meteors.best.time, scale, hourCycle)}` : `ZHR ${Math.round(meteors.zhr)}, radiant low`}</small>
+            {:else if vis.darkMs > 0}
               <span class="bar" title="{formatDuration(vis.moonlessMs / 60000)} moonless, {formatDuration(vis.darkMs / 60000)} in all">
                 <i class="all" style:width="{Math.min(100, (vis.darkMs / Math.max(1, darkMs)) * 100)}%"></i>
                 <i class="moonless" style:width="{Math.min(100, (vis.moonlessMs / Math.max(1, darkMs)) * 100)}%"></i>

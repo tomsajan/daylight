@@ -17,6 +17,7 @@
   import { nightOf, nextMoons, totalMs, type Night } from '$core/sky/night';
   import { TARGETS, findTarget, targetNow, targetVector, visibility, yearNights, yearVisibility, type Target, type YearNights } from '$core/sky/targets';
   import { field } from '$core/sky/camera';
+  import { bestOfSpan, bestRate, peakNear, showerRates, solarLongitude, zhrAt } from '$core/sky/showers';
   import type { Vec3 } from '$core/sky/frame';
   import { CONSTELLATION_CREDIT, DSO_CREDIT, MILKY_WAY_CREDIT, STAR_CREDIT } from '$core/sky/catalog';
   import type { View } from '$core/sky/projection';
@@ -133,10 +134,15 @@
   const rows = $derived.by(() => {
     const n = night;
     void prefs.minAlt;
+    const best = prefs.skyLimit;
     return untrack(() =>
       TARGETS.map((t) => {
         const target = targetNow(t, n.darkest.time, planSite);
-        return { target, vis: visibility(target, n, planSite, minAltFor(t)) };
+        const vis = visibility(target, n, planSite, minAltFor(t));
+        if (!t.shower) return { target, vis };
+        // A shower: the meteors to expect through the night, with its ZHR at the darkest moment.
+        const { rate } = showerRates(t.shower, { ...n, moonFraction: n.moon.fraction, best });
+        return { target, vis, meteors: { rate, best: bestRate(n.times, rate), zhr: zhrAt(t.shower, solarLongitude(n.darkest.time)) } };
       }).sort((a, b) => b.vis.moonlessMs - a.vis.moonlessMs || b.vis.darkMs - a.vis.darkMs || b.vis.best.alt - a.vis.best.alt),
     );
   });
@@ -150,7 +156,7 @@
   let yearCache: { key: string; data: YearNights } | null = null;
   const year = $derived.by(() => {
     const t = target;
-    if (!t || t.kind === 'planet' || t.kind === 'moon') return null;
+    if (!t || t.kind === 'planet' || t.kind === 'moon' || t.kind === 'shower') return null;
     const y = nightDate.year;
     const key = `${planSite.lat},${planSite.lon}|${y}|${scale.kind}|${place?.tz}`;
     const min = minAltFor(t);
@@ -207,6 +213,32 @@
       .join(' · '),
   );
   const darkMs = $derived(totalMs(night.dark));
+
+  /** The showers active tonight, strongest first. */
+  const activeShowers = $derived(
+    rows
+      .filter((r) => r.meteors && r.meteors.zhr >= 1)
+      .sort((a, b) => b.meteors!.zhr - a.meteors!.zhr)
+      .map((r) => ({ id: r.target.id, zhr: r.meteors!.zhr, best: r.meteors!.best })),
+  );
+
+  /** For the selected shower: its peak and the nights around it, by their best hour. */
+  const showerPlan = $derived.by(() => {
+    const s = target?.shower;
+    if (!s) return null;
+    const best = prefs.skyLimit;
+    void nightKey;
+    return untrack(() => {
+      const peak = peakNear(s, night.darkest.time);
+      const peakNight = civilDateOf(peak - 12 * HOUR, scale);
+      const nights = [-3, -2, -1, 0, 1, 2].map((k) => {
+        const date = addDays(peakNight, k);
+        const n = nightOf(planSite, date, scale);
+        return { date, ...bestOfSpan(s, planSite, n.start, n.end, best), moon: n.moon.fraction };
+      });
+      return { peak, nights };
+    });
+  });
   const moonlessMs = $derived(totalMs(night.moonless));
 
   // Light, dark or following the system; shared with the other apps.
@@ -304,6 +336,12 @@
             –
           {/if}
         </dd>
+        {#if activeShowers.length}
+          <dt>Meteors</dt>
+          <dd>
+            {#each activeShowers as a, i (a.id)}{i ? ', ' : ''}<button class="link" onclick={() => select(a.id)}>{a.id}</button> (ZHR {a.zhr < 10 ? a.zhr.toFixed(1) : Math.round(a.zhr)}{a.best.rate >= 1 ? `, about ${Math.round(a.best.rate)} an hour at ${clock(a.best.time)}` : ''}){/each}
+          </dd>
+        {/if}
         <dt>Next</dt>
         <dd>
           {#if moons.newMoon}new Moon {formatDate(civilDateOf(moons.newMoon, scale), 'short')}{/if}{#if moons.fullMoon}, full Moon {formatDate(civilDateOf(moons.fullMoon, scale), 'short')}{/if}
@@ -320,6 +358,8 @@
         minAlt={minAltFor(target)}
         camera={prefs.camera}
         {year}
+        meteors={selectedRow.meteors ?? null}
+        plan={showerPlan}
         {scale}
         hourCycle={hc}
         onlook={look}
@@ -338,7 +378,7 @@
         Sun, Moon and planets: <a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener">astronomy-engine</a>. {STAR_CREDIT}
         {CONSTELLATION_CREDIT}
         {MILKY_WAY_CREDIT}
-        {DSO_CREDIT} Night lights: NASA GIBS, VIIRS 2016.
+        {DSO_CREDIT} Meteor showers: IMO working list, profiles after Jenniskens (1994). Night lights: NASA GIBS, VIIRS 2016.
       </p>
       <OfflineStorage />
     </footer>
@@ -376,6 +416,7 @@
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.frame} /> Frame</label>
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.grid} /> Grid</label>
           <label title="Off: see through the ground to what is below the horizon"><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.ground} /> Ground</label>
+          <label title="The radiants of the meteor showers active tonight"><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.meteors} /> Meteors</label>
           <label title="Off: a dark sky whatever the Sun and the Moon do, to see what is about to rise"><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.atmosphere} /> Atmosphere</label>
         </div>
         <div class="zoom">
@@ -441,7 +482,8 @@
         time={app.time}
         target={selectedRow?.vis.alt ?? null}
         targetName={target?.title ?? ''}
-        windows={selectedRow?.vis.moonlessWindows ?? []}
+        windows={selectedRow?.meteors ? [] : (selectedRow?.vis.moonlessWindows ?? [])}
+        rate={selectedRow?.meteors?.rate ?? null}
         minAlt={minAltFor(target)}
         onpick={setTime}
       />

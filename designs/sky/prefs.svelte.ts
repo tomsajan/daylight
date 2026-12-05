@@ -1,6 +1,6 @@
 /**
  * Night Sky's own settings, kept in this browser: the camera and lens, the lowest altitude worth
- * photographing at, what the chart draws, and red night vision.
+ * photographing at, what the chart draws, how dark the sky is for meteors, and red night vision.
  */
 import { DEFAULT_CAMERA, type CameraSettings } from '$core/sky/camera';
 
@@ -17,7 +17,10 @@ export interface SkyPrefs {
     frame: boolean;
     ground: boolean;
     atmosphere: boolean;
+    meteors: boolean;
   };
+  /** The faintest star the sky shows at the place on a dark, moonless night, for meteor rates. */
+  skyLimit: number;
   /** Which kinds of target the list shows. */
   groups: Record<string, boolean>;
   /** Everything in red, to keep the eyes used to the dark. */
@@ -36,6 +39,7 @@ export const GROUPS: { id: string; name: string }[] = [
   { id: 'other', name: 'Other deep sky' },
   { id: 'solar', name: 'Moon and planets' },
   { id: 'core', name: 'Milky Way core' },
+  { id: 'shower', name: 'Meteor showers' },
 ];
 
 /** The list's group for a target's group. */
@@ -48,7 +52,8 @@ export function listGroup(group: string): string {
 const DEFAULTS: SkyPrefs = {
   camera: DEFAULT_CAMERA,
   minAlt: 30,
-  layers: { constellations: true, names: true, milkyWay: true, deepSky: true, grid: false, frame: true, ground: true, atmosphere: true },
+  layers: { constellations: true, names: true, milkyWay: true, deepSky: true, grid: false, frame: true, ground: true, atmosphere: true, meteors: true },
+  skyLimit: 6.5,
   groups: Object.fromEntries(GROUPS.map((g) => [g.id, true])),
   nightVision: false,
   lightsOpacity: 0.85,

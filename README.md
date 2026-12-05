@@ -23,7 +23,8 @@ An interactive web app showing sunrise, sunset, twilight and day length through 
 - **Eclipses:** solar and lunar eclipses 1980-2100 on a map you can zoom down to street level, with what each looks
   like from any place (see below).
 - **Night Sky:** planning astrophotography: when it is dark and the Moon is down, what is up and for how long, the sky
-  with your camera's frame on the target, and a map of the lights on the ground (see below).
+  with your camera's frame on the target, meteor showers and how many meteors to expect, and a map of the lights on
+  the ground (see below).
 - Works on phones; the whole state (places, time, speed) is in the URL, so a link shows the same view.
 - **Works offline**, e.g. on a plane: install it with the Install button in the settings (Chrome, Edge) or from the
   browser's menu, or just open it once, and it opens without a network after that. See [Offline](#offline).
@@ -119,6 +120,12 @@ Both:
 - **The night timeline:** darkness through the night, the Moon's altitude and the target's, with the hours worth
   shooting picked out; click or drag to move through the night. "24 h" widens it to the whole day from noon to
   noon, with the Sun's altitude, to set a time by day too; it opens by itself when the time is in daylight.
+- **Meteor showers:** the twelve major annual showers (Quadrantids, Lyrids, Perseids, Orionids, Leonids, Geminids…)
+  are targets too, listed while they are active. A shower's details give its peak, its ZHR tonight and the best hour
+  with the meteors to expect then, and the nights around the peak side by side with the Moon. The timeline draws the
+  meteors an hour through the night, on a scale of their own, from the ZHR, the radiant's height, twilight, the Moon
+  and how dark your sky is (pick it from dark site to town). The chart marks the radiants of the active showers with
+  streaks pointing the way their meteors fly.
 - **Dark sites map:** the lights of the Earth at night as a satellite sees them (NASA's VIIRS Night Lights), over a
   background map, to find a spot far from towns; click to move the place there. A link opens
   [lightpollutionmap.info](https://www.lightpollutionmap.info) at the place, for the sky's measured brightness.
@@ -208,7 +215,7 @@ src/core/            shared engine, used by every design
   terrain/           elevation tiles, the skyline from a point, and the Sun or Moon against it
   sky/               the night sky: star, constellation, Milky Way and deep-sky catalogues, the sky from a place
                      (astronomy-engine), nights, targets through a night and a year, camera fields and exposure rules,
-                     the sky chart's projection
+                     meteor showers and their rates, the sky chart's projection
   map/               background maps for the MapLibre pages, and the offline world map
   state/             app state (places, time, simulation), persisted settings and panel sizes, URL sync
   globe/             Three.js globe renderer + Svelte wrapper; detail.ts: the sharper tiles when zoomed in
@@ -259,6 +266,12 @@ positions to the sky of the date (precession and nutation). Dusk, dawn, moonrise
 astronomy-engine's own searches within a minute or two; the Moon's direction is interpolated between hourly
 positions. Deep-sky sizes and orientations are OpenNGC's; for a few large nebulae whose entry is for a part of
 them (IC 1396, NGC 6357, NGC 6334) the size is set by hand.
+
+Meteor showers' peaks, radiants, speeds, ZHRs and population indices are the International Meteor Organization's;
+the activity around the peak follows Jenniskens' profiles, ZHR · 10^(−B·|λ − λmax|), with the solar longitude λ
+worked out from astronomy-engine. The hourly rate one observer sees is ZHR · sin(radiant altitude) · r^(LM − 6.5),
+with LM the faintest star the sky shows, brought down by twilight and the Moon from the darkness you pick. It is an
+average: real rates come in bursts, and outbursts and quiet years are not foreseen.
 
 ## Credits
 

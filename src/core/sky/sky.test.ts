@@ -7,6 +7,7 @@ import { altAzOf, skyFrame } from './frame';
 import { moonPhaseName, nightOf, totalMs } from './night';
 import { findTarget, monthSpan, visibility, yearNights, yearVisibility } from './targets';
 import { field, fieldOfView, pitchFromMegapixels, rule500, ruleNpf, sensorOf, DEFAULT_CAMERA } from './camera';
+import { SHOWER_BY_ID, bestOfSpan, hourlyRate, isActive, limitingMagnitude, peakNear, radiantAt, showerRates, solarLongitude, zhrAt } from './showers';
 import { makeTimeScale } from '../time/timescale';
 
 const PRAGUE = { lat: 50.0755, lon: 14.4378, tz: 'Europe/Prague' };
@@ -278,5 +279,68 @@ describe('moving the frame', () => {
     const v = unitVector(11, 25);
     const rv = rotateBy(a, b, v);
     expect(rv[0] * r[0] + rv[1] * r[1] + rv[2] * r[2]).toBeCloseTo(v[0] * a[0] + v[1] * a[1] + v[2] * a[2], 9);
+  });
+});
+
+describe('meteor showers', () => {
+  const GEM = SHOWER_BY_ID.get('GEM')!;
+
+  it('finds the Geminids peak of 2026 on the morning of 14 December', () => {
+    const peak = peakNear(GEM, Date.UTC(2026, 11, 5));
+    expect(solarLongitude(peak)).toBeCloseTo(262.2, 2);
+    expect(peak).toBeGreaterThan(Date.UTC(2026, 11, 13, 18));
+    expect(peak).toBeLessThan(Date.UTC(2026, 11, 14, 18));
+    // Just after the peak, still the same one; well after, the next year's.
+    expect(Math.abs(peakNear(GEM, peak + 86_400_000) - peak)).toBeLessThan(60_000);
+    expect(peakNear(GEM, Date.UTC(2027, 0, 10))).toBeGreaterThan(Date.UTC(2027, 11, 1));
+  });
+
+  it('has the Perseids active across the new year of the Sun, and the Quadrantids too', () => {
+    const QUA = SHOWER_BY_ID.get('QUA')!;
+    expect(isActive(QUA, 280)).toBe(true);
+    expect(isActive(QUA, 290)).toBe(true);
+    expect(isActive(QUA, 300)).toBe(false);
+    expect(zhrAt(SHOWER_BY_ID.get('PER')!, 140)).toBe(100);
+    expect(zhrAt(SHOWER_BY_ID.get('PER')!, 200)).toBe(0);
+  });
+
+  it('falls off steeper after the Geminids peak than before', () => {
+    expect(zhrAt(GEM, 262.2)).toBe(150);
+    expect(zhrAt(GEM, 261.2)).toBeGreaterThan(zhrAt(GEM, 263.2));
+    expect(zhrAt(GEM, 261.2)).toBeCloseTo(150 * 10 ** -0.39, 3);
+  });
+
+  it('moves the radiant with the solar longitude', () => {
+    const v = radiantAt(GEM, 262.2);
+    expect(Math.asin(v[2]) * (180 / Math.PI)).toBeCloseTo(33, 5);
+    const w = radiantAt(GEM, 257.2);
+    expect(((Math.atan2(w[1], w[0]) * 180) / Math.PI + 360) % 360).toBeCloseTo(107, 5);
+  });
+
+  it('expects fewer meteors with the radiant low, the Moon up and the sky bright', () => {
+    expect(hourlyRate(100, 90, 2.5, 6.5)).toBeCloseTo(100, 6);
+    expect(hourlyRate(100, 30, 2.5, 6.5)).toBeCloseTo(50, 6);
+    expect(hourlyRate(100, -5, 2.5, 6.5)).toBe(0);
+    expect(hourlyRate(100, 90, 2.5, 5.5)).toBeCloseTo(40, 6);
+    expect(limitingMagnitude(-30, -10, 1)).toBe(6.5);
+    expect(limitingMagnitude(-30, 40, 1)).toBeCloseTo(4.9, 6);
+    expect(limitingMagnitude(-30, 40, 0.25, 5.5)).toBeLessThan(5.5);
+    expect(limitingMagnitude(-3, -10, 0)).toBeLessThan(0);
+  });
+
+  it('puts the best Geminid hours of 13–14 December 2026 in Prague after midnight, at a good rate', () => {
+    const night = nightOf(SITE, { year: 2026, month: 12, day: 13 }, scale);
+    const { rate, alt } = showerRates(GEM, { ...night, moonFraction: night.moon.fraction, best: 6.5 });
+    let b = 0;
+    for (let i = 1; i < rate.length; i++) if (rate[i] > rate[b]) b = i;
+    const hour = new Date(night.times[b]).getUTCHours();
+    // 00:00 to 04:00 local, which is 23:00 to 03:00 UTC.
+    expect(hour === 23 || hour <= 3).toBe(true);
+    expect(alt[b]).toBeGreaterThan(60);
+    expect(rate[b]).toBeGreaterThan(100);
+    // Nothing at noon.
+    expect(rate[0]).toBe(0);
+    const best = bestOfSpan(GEM, SITE, night.start, night.end, 6.5);
+    expect(Math.abs(best.rate - rate[b])).toBeLessThan(10);
   });
 });

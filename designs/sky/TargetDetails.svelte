@@ -1,14 +1,17 @@
 <!--
   The selected target: what it is, when it is best placed tonight, its best months, how it fits
-  the camera's frame and how long an exposure can be without tracking.
+  the camera's frame and how long an exposure can be without tracking. For a meteor shower: its
+  peak, the meteors to expect tonight and on the nights around the peak.
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
   import type { Interval, Night } from '$core/sky/night';
   import { monthSpan, type Target, type Visibility, type YearVisibility } from '$core/sky/targets';
   import { field, focalToFrame, rule500, ruleNpf, sensorOf, type CameraSettings } from '$core/sky/camera';
-  import { formatClock, formatDuration, type HourCycle } from '$core/time/format';
-  import type { CivilDate, TimeScale } from '$core/time/timescale';
+  import { formatClock, formatDate, formatDuration, type HourCycle } from '$core/time/format';
+  import { civilDateOf, type CivilDate, type TimeScale } from '$core/time/timescale';
+  import { SKY_LIMITS } from '$core/sky/showers';
+  import { prefs } from './prefs.svelte';
   import { simbadUrl, wikipediaSummary, wikipediaUrl, type Summary } from '$core/sky/links';
   import YearStrip from './YearStrip.svelte';
 
@@ -21,6 +24,9 @@
     minAlt: number;
     camera: CameraSettings;
     year: { data: YearVisibility; dates: CivilDate[]; current: number } | null;
+    /** For a meteor shower: tonight's rates, and its peak with the nights around it. */
+    meteors?: { rate: Float32Array; best: { time: number; rate: number }; zhr: number } | null;
+    plan?: { peak: number; nights: { date: CivilDate; time: number; rate: number; moon: number }[] } | null;
     scale: TimeScale;
     hourCycle: HourCycle;
     onlook: () => void;
@@ -28,7 +34,9 @@
     onpickdate: (date: CivilDate) => void;
     onclose: () => void;
   }
-  let { target: t, dec, vis, night, minAlt, camera, year, scale, hourCycle, onlook, onframe, onpickdate, onclose }: Props = $props();
+  let { target: t, dec, vis, night, minAlt, camera, year, meteors = null, plan = null, scale, hourCycle, onlook, onframe, onpickdate, onclose }: Props = $props();
+  const perHour = (r: number) => (r < 10 ? r.toFixed(1) : String(Math.round(r)));
+  const planMax = $derived(plan ? Math.max(1, ...plan.nights.map((n) => n.rate)) : 1);
 
   const clock = (ms: number) => formatClock(ms, scale, hourCycle);
   const spans = (list: Interval[]) => list.map((i) => `${clock(i.start)}–${clock(i.end)}`).join(' and ');
@@ -126,6 +134,51 @@
     {/if}
   </dl>
 
+  {#if t.shower && meteors}
+    {@const s = t.shower}
+    <h3>Meteors <small>radiant in {t.constellation}</small></h3>
+    <dl>
+      {#if plan}
+        <dt>Peak</dt>
+        <dd>{formatDate(civilDateOf(plan.peak, scale), 'medium')} {clock(plan.peak)}, ZHR {s.zhr}</dd>
+      {/if}
+      <dt>Tonight</dt>
+      <dd>
+        {#if meteors.zhr > 0}
+          ZHR {perHour(meteors.zhr)}{#if meteors.best.rate >= 0.5}; at best <b>about {perHour(meteors.best.rate)} an hour</b> at {clock(meteors.best.time)}{:else}; hardly any to see from here{/if}
+        {:else}
+          Not active
+        {/if}
+      </dd>
+      <dt>Speed</dt>
+      <dd>{s.speed} km/s{s.speed > 60 ? ', fast' : s.speed < 30 ? ', slow' : ''}</dd>
+      <dt>From</dt>
+      <dd>{s.parent}</dd>
+    </dl>
+    <p class="note">{s.note}</p>
+    <label class="limit">
+      Your sky
+      <select class="dl-input" bind:value={prefs.skyLimit} aria-label="How dark your sky is">
+        {#each SKY_LIMITS as l (l.lm)}<option value={l.lm}>{l.name}, stars to magnitude {l.lm}</option>{/each}
+      </select>
+    </label>
+    {#if plan}
+      <ol class="nights" aria-label="Nights around the peak">
+        {#each plan.nights as n (n.date.day)}
+          <li>
+            <button class="link" onclick={() => onpickdate(n.date)} title="Go to this night">{formatDate(n.date, 'short')}</button>
+            <span class="bar"><i style:width="{(n.rate / planMax) * 100}%"></i></span>
+            <small>{n.rate >= 0.5 ? `${perHour(n.rate)}/h at ${clock(n.time)}` : '–'} · Moon {Math.round(n.moon * 100)}%</small>
+          </li>
+        {/each}
+      </ol>
+    {/if}
+    <p class="note">
+      The rate one observer sees with the whole sky in view, from the ZHR, the radiant's height and how dark the sky is with the Moon and twilight. Outbursts
+      and the odd quiet year are not foreseen.
+    </p>
+  {/if}
+
   {#if year}
     <h3>Through the year <small>hours above {minAlt}° in the dark</small></h3>
     <p class="best">
@@ -217,6 +270,52 @@
   .best {
     margin: 0 0 6px;
     font-size: 14px;
+  }
+  .note {
+    margin: 6px 0;
+    font-size: 12.5px;
+    color: var(--muted);
+  }
+  .limit {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .limit select {
+    height: 30px;
+    flex: 1;
+    min-width: 0;
+  }
+  .nights {
+    list-style: none;
+    margin: 8px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 3px;
+  }
+  .nights li {
+    display: grid;
+    grid-template-columns: 64px minmax(40px, 1fr) auto;
+    gap: 8px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .nights small {
+    color: var(--muted);
+    font-variant-numeric: tabular-nums;
+  }
+  .nights .bar {
+    height: 7px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    overflow: hidden;
+  }
+  .nights .bar i {
+    display: block;
+    height: 100%;
+    background: #8fdcff;
   }
   dd b {
     color: #62d394;

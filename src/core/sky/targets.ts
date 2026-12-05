@@ -8,11 +8,12 @@ import { crossings, intersect, intervals, moonTrack, noonOf, totalMs, HORIZON, T
 import { sunAltitude } from '../astro/sun';
 import { addDays, type CivilDate, type TimeScale } from '../time/timescale';
 import { Constellation } from 'astronomy-engine';
+import { SHOWERS, radiantAt, solarLongitude, type Shower } from './showers';
 
 const DEG = 180 / Math.PI;
 const RAD = Math.PI / 180;
 
-export type TargetKind = 'dso' | 'planet' | 'moon' | 'core';
+export type TargetKind = 'dso' | 'planet' | 'moon' | 'core' | 'shower';
 
 export interface Target {
   /** M31, NGC7000, Jupiter, Moon, core. */
@@ -31,6 +32,7 @@ export interface Target {
   constellation: string;
   dso?: Dso;
   planet?: Planet;
+  shower?: Shower;
 }
 
 /** Sagittarius A*, the centre of the Galaxy, J2000. */
@@ -68,7 +70,22 @@ export const PLANET_TARGETS: Target[] = PLANETS.map((p) => ({ id: p, title: p, k
 
 export const DSO_TARGETS: Target[] = DSOS.map(dsoTarget);
 
-export const TARGETS: Target[] = [CORE, MOON, ...PLANET_TARGETS, ...DSO_TARGETS];
+/** Meteor showers, by their radiants. */
+export const SHOWER_TARGETS: Target[] = SHOWERS.map(
+  (s): Target => ({
+    id: s.name,
+    title: s.name,
+    kind: 'shower',
+    typeName: 'Meteor shower',
+    group: 'shower',
+    size: [null, null, null],
+    mag: null,
+    constellation: Constellation(s.ra / 15, s.dec).name,
+    shower: s,
+  }),
+);
+
+export const TARGETS: Target[] = [CORE, MOON, ...PLANET_TARGETS, ...SHOWER_TARGETS, ...DSO_TARGETS];
 export const TARGET_BY_ID = new Map(TARGETS.map((t) => [t.id.toLowerCase(), t]));
 export const findTarget = (id: string) => TARGET_BY_ID.get(id.toLowerCase());
 
@@ -76,6 +93,7 @@ export const findTarget = (id: string) => TARGET_BY_ID.get(id.toLowerCase());
 export function targetVector(t: Target, ms: number, site: Site): Vec3 {
   if (t.dso) return unitVector(t.dso.ra, t.dso.dec);
   if (t.kind === 'core') return unitVector(GALACTIC_CENTRE.ra, GALACTIC_CENTRE.dec);
+  if (t.shower) return radiantAt(t.shower, solarLongitude(ms));
   return bodyVector(t.kind === 'moon' ? 'Moon' : t.planet!, ms, site).v;
 }
 
