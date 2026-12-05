@@ -1,7 +1,8 @@
 <!--
   The night from dusk to dawn: how dark the sky is through it, when the Moon is up, the
   selected target's altitude, and the hours that are dark, moonless and have it high enough. For a
-  meteor shower, the meteors to expect each hour, on a scale of their own on the right.
+  meteor shower, the meteors to expect each hour, on a scale of their own on the right. Under it, the
+  forecast's low, mid and high cloud, hour by hour, where there is a forecast.
   Click or drag to set the time.
 -->
 <script lang="ts">
@@ -9,6 +10,7 @@
   import { HORIZON, TWILIGHT, type Interval, type Night } from '$core/sky/night';
   import { formatClock, type HourCycle } from '$core/time/format';
   import { toWall, type TimeScale } from '$core/time/timescale';
+  import { hourIndex, type Forecast } from '$core/sky/weather';
 
   interface Props {
     night: Night;
@@ -23,15 +25,20 @@
     minAlt: number;
     /** For a meteor shower: the expected meteors an hour at each sample. */
     rate?: Float32Array | null;
+    /** The cloud forecast at the place. */
+    weather?: Forecast | null;
     onpick: (ms: number) => void;
   }
-  let { night, scale, hourCycle, time, target, targetName, windows, minAlt, rate = null, onpick }: Props = $props();
+  let { night, scale, hourCycle, time, target, targetName, windows, minAlt, rate = null, weather = null, onpick }: Props = $props();
 
   let wrap: HTMLDivElement;
   let canvas: HTMLCanvasElement;
   let width = $state(0);
-  const height = 150;
-  const PAD = $derived({ left: 34, right: rate ? 34 : 10, top: 18, bottom: 34 });
+  /** The cloud band: three rows, high over mid over low, like the sky. */
+  const ROW = 8;
+  const band = $derived(weather ? 3 * ROW + 4 : 0);
+  const height = $derived(150 + band);
+  const PAD = $derived({ left: 34, right: rate ? 34 : 10, top: 18, bottom: 34 + band });
   const ALT_MIN = -15;
   const ALT_MAX = 90;
   const HOUR = 3_600_000;
@@ -216,6 +223,45 @@
       ctx.restore();
     }
 
+    // Cloud, hour by hour: grey as thick as the cover, fog in amber on the low row.
+    if (weather) {
+      const b0 = bottom + 3;
+      const rows: [number[], string][] = [
+        [weather.high, 'H'],
+        [weather.mid, 'M'],
+        [weather.low, 'L'],
+      ];
+      ctx.fillStyle = '#0b1226';
+      ctx.fillRect(PAD.left, b0, width - PAD.left - PAD.right, 3 * ROW);
+      let any = false;
+      for (let i = 0; i < weather.times.length; i++) {
+        const t0 = weather.times[i];
+        const t1 = t0 + HOUR;
+        if (t1 < span[0] || t0 > span[1]) continue;
+        any = true;
+        const xa = Math.max(PAD.left, x(t0));
+        const xb = Math.min(width - PAD.right, x(t1));
+        rows.forEach(([cover], r) => {
+          ctx.fillStyle = `rgb(215 220 230 / ${(cover[i] / 100) * 0.95})`;
+          ctx.fillRect(xa, b0 + r * ROW, xb - xa + 0.5, ROW - 1);
+        });
+        if (weather.fog[i]) {
+          ctx.fillStyle = 'rgb(255 190 90 / 0.9)';
+          ctx.fillRect(xa, b0 + 2 * ROW, xb - xa + 0.5, ROW - 1);
+        }
+      }
+      ctx.font = '8px system-ui, sans-serif';
+      ctx.fillStyle = 'rgb(180 190 215 / 0.75)';
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      rows.forEach(([, name], r) => ctx.fillText(name, PAD.left - 5, b0 + r * ROW + ROW / 2));
+      if (!any) {
+        ctx.textAlign = 'center';
+        ctx.font = '10px system-ui, sans-serif';
+        ctx.fillText('No cloud forecast for this night', (PAD.left + width - PAD.right) / 2, b0 + 1.5 * ROW);
+      }
+    }
+
     // Hours on the clock.
     ctx.fillStyle = 'rgb(200 208 228 / 0.85)';
     ctx.strokeStyle = 'rgb(200 208 228 / 0.12)';
@@ -233,7 +279,7 @@
       ctx.moveTo(x(t), top);
       ctx.lineTo(x(t), bottom);
       ctx.stroke();
-      ctx.fillText(label.replace(/:00(?=\s|$)/, ''), x(t), bottom + 4);
+      ctx.fillText(label.replace(/:00(?=\s|$)/, ''), x(t), bottom + band + 4);
     }
 
     // Now.
@@ -246,7 +292,7 @@
       ctx.stroke();
       ctx.fillStyle = '#ff8f8f';
       ctx.textAlign = 'center';
-      ctx.fillText(formatClock(time, scale, hourCycle), Math.max(PAD.left + 16, Math.min(width - 24, x(time))), bottom + 18);
+      ctx.fillText(formatClock(time, scale, hourCycle), Math.max(PAD.left + 16, Math.min(width - 24, x(time))), bottom + band + 18);
     }
 
     // Legend.
@@ -277,7 +323,7 @@
 
   let queued = 0;
   $effect(() => {
-    void [night, time, target, windows, minAlt, width, hourCycle, scale, targetName, span, wholeDay, rate, rateMax, PAD];
+    void [night, time, target, windows, minAlt, width, hourCycle, scale, targetName, span, wholeDay, rate, rateMax, PAD, weather, band, height];
     if (!queued)
       queued = requestAnimationFrame(() => {
         queued = 0;
@@ -293,6 +339,7 @@
 
   let dragging = false;
   let hover = $state<{ x: number; text: string } | null>(null);
+  let tipWidth = $state(200);
 
   /** What the chart says at a moment: the time, the Sun, the Moon and the target. */
   function showHover(e: PointerEvent) {
@@ -301,6 +348,9 @@
     const i = Math.max(0, Math.min(night.times.length - 1, Math.round((t - night.start) / (night.times[1] - night.times[0]))));
     const parts = [formatClock(t, scale, hourCycle), `Sun ${Math.round(night.sunAlt[i])}°`, `Moon ${Math.round(night.moonAlt[i])}°`];
     if (target) parts.push(`${rate ? 'radiant' : targetName} ${Math.round(target[i])}°`);
+    const w = weather ? hourIndex(weather, t) : -1;
+    if (weather && w >= 0)
+      parts.push(`cloud low ${weather.low[w]}%, mid ${weather.mid[w]}%, high ${weather.high[w]}%${weather.fog[w] ? ', fog' : ''}`);
     if (rate) parts.push(`about ${rate[i] < 10 ? rate[i].toFixed(1) : Math.round(rate[i])} meteors an hour`);
     hover = { x: e.offsetX, text: parts.join(' · ') };
   }
@@ -349,7 +399,7 @@
     title={wholeDay ? 'Showing noon to noon: click for the night only' : 'Show the whole day, noon to noon, to set a time by day'}>24 h</button
   >
   {#if hover}
-    <div class="hover" style:left="{Math.max(4, Math.min(hover.x - 70, width - 200))}px">{hover.text}</div>
+    <div class="hover" bind:offsetWidth={tipWidth} style:left="{Math.max(4, Math.min(hover.x - 70, width - tipWidth - 4))}px">{hover.text}</div>
   {/if}
 </div>
 

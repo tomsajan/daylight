@@ -126,6 +126,10 @@ Both:
   meteors an hour through the night, on a scale of their own, from the ZHR, the radiant's height, twilight, the Moon
   and how dark your sky is (pick it from dark site to town). The chart marks the radiants of the active showers with
   streaks pointing the way their meteors fly.
+- **Clouds:** the forecast's low, mid and high cloud hour by hour, from [Open-Meteo](https://open-meteo.com), as a band
+  under the timeline (high over mid over low, grey as thick as the cover, fog in amber), for up to 16 days ahead.
+  The night's summary gives the clear hours in the dark and the average cover by layer, and calls out an inversion:
+  low cloud or fog under a clear sky, which higher ground may be above.
 - **Dark sites map:** the lights of the Earth at night as a satellite sees them (NASA's VIIRS Night Lights), over a
   background map, to find a spot far from towns; click to move the place there. A link opens
   [lightpollutionmap.info](https://www.lightpollutionmap.info) at the place, for the sky's measured brightness.
@@ -146,7 +150,8 @@ data), the [Sentinel-2 cloudless](https://s2maps.eu) mosaic, or [Mapy.com](https
 elevation tiles from the [terrain tiles on AWS](https://registry.opendata.aws/terrain-tiles/), some 15 to 30 per
 place, unless the terrain is switched off. Night Sky's map of dark sites loads the same background maps and NASA's
 night lights tiles from [NASA GIBS](https://www.earthdata.nasa.gov/engage/open-data-services-software/earthdata-developer-portal/gibs-api);
-opening a target asks [Wikipedia's API](https://en.wikipedia.org/api/rest_v1/) for its article's summary and picture.
+opening a target asks [Wikipedia's API](https://en.wikipedia.org/api/rest_v1/) for its article's summary and picture,
+and the place (rounded to about a kilometre) goes to [Open-Meteo](https://open-meteo.com) for the cloud forecast.
 
 Mapy.com needs an API key, free for modest use at [developer.mapy.com](https://developer.mapy.com). Either enter it
 on the page, where it stays in that browser, or build with `VITE_MAPY_API_KEY=...`. A key built into a public site
@@ -215,7 +220,7 @@ src/core/            shared engine, used by every design
   terrain/           elevation tiles, the skyline from a point, and the Sun or Moon against it
   sky/               the night sky: star, constellation, Milky Way and deep-sky catalogues, the sky from a place
                      (astronomy-engine), nights, targets through a night and a year, camera fields and exposure rules,
-                     meteor showers and their rates, the sky chart's projection
+                     meteor showers and their rates, the cloud forecast, the sky chart's projection
   map/               background maps for the MapLibre pages, and the offline world map
   state/             app state (places, time, simulation), persisted settings and panel sizes, URL sync
   globe/             Three.js globe renderer + Svelte wrapper; detail.ts: the sharper tiles when zoomed in
@@ -293,7 +298,9 @@ average: real rates come in bursts, and outbursts and quiet years are not forese
   (Hipparcos positions), constellation figures and the Milky Way's outline from
   [d3-celestial](https://github.com/ofrohn/d3-celestial) by Olaf Frohn (BSD 3-clause); deep-sky objects from
   [OpenNGC](https://github.com/mattiaverga/OpenNGC) by Mattia Verga (CC BY-SA 4.0; `src/core/sky/data/dso.json` is
-  under the same license); night lights: NASA VIIRS Night Lights 2016 via NASA GIBS (public domain).
+  under the same license); night lights: NASA VIIRS Night Lights 2016 via NASA GIBS (public domain); meteor showers
+  from the [IMO](https://www.imo.net)'s working list, with Peter Jenniskens' activity profiles.
+- Cloud forecast: [Open-Meteo](https://open-meteo.com) (CC BY 4.0), from the national weather services' models.
   `node scripts/fetch-sky.mjs` downloads them again.
 - Terrain: [Mapzen terrain tiles](https://github.com/tilezen/joerd/blob/master/docs/attribution.md) hosted as AWS
   open data, from SRTM, GMTED2010, ETOPO1 and national elevation models.

@@ -17,6 +17,7 @@
   import { nightOf, nextMoons, totalMs, type Night } from '$core/sky/night';
   import { TARGETS, findTarget, targetNow, targetVector, visibility, yearNights, yearVisibility, type Target, type YearNights } from '$core/sky/targets';
   import { field } from '$core/sky/camera';
+  import { WEATHER_CREDIT, fetchForecast, summarize, type Forecast } from '$core/sky/weather';
   import { bestOfSpan, bestRate, peakNear, showerRates, solarLongitude, zhrAt } from '$core/sky/showers';
   import type { Vec3 } from '$core/sky/frame';
   import { CONSTELLATION_CREDIT, DSO_CREDIT, MILKY_WAY_CREDIT, STAR_CREDIT } from '$core/sky/catalog';
@@ -80,6 +81,22 @@
   const moons = $derived.by(() => {
     void nightKey;
     return untrack(() => nextMoons(night.start));
+  });
+
+  // The cloud forecast at the place, fetched again when it moves (and every half hour at most).
+  let forecast = $state<Forecast | null>(null);
+  $effect(() => {
+    const { lat, lon } = planSite;
+    void nightKey;
+    let current = true;
+    fetchForecast(lat, lon).then((f) => current && (forecast = f));
+    return () => (current = false);
+  });
+  /** The forecast over the night's dark hours, or from sunset to sunrise when it does not get dark. */
+  const clouds = $derived.by(() => {
+    if (!forecast) return null;
+    const spans = night.dark.length ? night.dark : [{ start: night.sunset ?? night.start, end: night.sunrise ?? night.end }];
+    return summarize(forecast, spans);
   });
 
   /** When a night's sky is at its best to look at: the start of the dark, or its darkest moment. */
@@ -336,6 +353,14 @@
             –
           {/if}
         </dd>
+        {#if clouds}
+          <dt>Clouds</dt>
+          <dd>
+            {#if clouds.clearHours === clouds.hours}<b class="good">Clear</b>{:else if clouds.clearHours > 0}<b class="good">{clouds.clearHours} h clear</b> of {clouds.hours}{:else}<span class="warn">No clear hours</span>{/if}
+            · low {Math.round(clouds.low)}%, mid {Math.round(clouds.mid)}%, high {Math.round(clouds.high)}%{clouds.fog ? ' · fog' : ''}
+            {#if clouds.inversion}<br /><span class="warn">Low cloud or fog under a clear sky:</span> an inversion; higher ground may be above it.{/if}
+          </dd>
+        {/if}
         {#if activeShowers.length}
           <dt>Meteors</dt>
           <dd>
@@ -378,7 +403,7 @@
         Sun, Moon and planets: <a href="https://github.com/cosinekitty/astronomy" target="_blank" rel="noopener">astronomy-engine</a>. {STAR_CREDIT}
         {CONSTELLATION_CREDIT}
         {MILKY_WAY_CREDIT}
-        {DSO_CREDIT} Meteor showers: IMO working list, profiles after Jenniskens (1994). Night lights: NASA GIBS, VIIRS 2016.
+        {DSO_CREDIT} {WEATHER_CREDIT} Meteor showers: IMO working list, profiles after Jenniskens (1994). Night lights: NASA GIBS, VIIRS 2016.
       </p>
       <OfflineStorage />
     </footer>
@@ -484,6 +509,7 @@
         targetName={target?.title ?? ''}
         windows={selectedRow?.meteors ? [] : (selectedRow?.vis.moonlessWindows ?? [])}
         rate={selectedRow?.meteors?.rate ?? null}
+        weather={forecast}
         minAlt={minAltFor(target)}
         onpick={setTime}
       />
