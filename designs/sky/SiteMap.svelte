@@ -119,7 +119,11 @@
     });
     m.on('click', (ev) => onpick(ev.lngLat.lat, ev.lngLat.lng));
     m.on('moveend', () => reportView(m));
-    m.once('load', () => reportView(m));
+    m.once('load', () => {
+      reportView(m);
+      // On a phone the credits start folded to their ⓘ, as they would cover a fifth of the map.
+      if (container.clientWidth < 640) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+    });
     map = m;
     return () => {
       window.removeEventListener('online', onOnline);

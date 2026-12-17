@@ -239,6 +239,8 @@
     margin: 8px 0 10px;
   }
   .actions a {
+    display: inline-flex;
+    align-items: center;
     text-decoration: none;
   }
   .about {

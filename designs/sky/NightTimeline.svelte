@@ -300,7 +300,14 @@
     ctx.textBaseline = 'middle';
     ctx.font = '10.5px system-ui, sans-serif';
     let lx = PAD.left;
+    // Up to the 24 h button: on a narrow screen the last items are shortened or left out.
+    const room = width - 56;
     const item = (color: string, text: string, dash = false) => {
+      if (lx + 40 > room) return;
+      if (lx + 18 + ctx.measureText(text).width > room) {
+        while (text.length > 1 && lx + 18 + ctx.measureText(text + '…').width > room) text = text.slice(0, -1);
+        text = text.trimEnd() + '…';
+      }
       ctx.strokeStyle = color;
       ctx.lineWidth = dash ? 1.2 : 3;
       ctx.setLineDash(dash ? [3, 3] : []);

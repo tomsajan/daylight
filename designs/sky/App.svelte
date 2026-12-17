@@ -195,6 +195,8 @@
   // --- The chart --------------------------------------------------------------------------------
 
   let tab = $state<'sky' | 'map' | 'clouds'>('sky');
+  /** On a phone the layer checkboxes fold into a menu under a "Layers" button. */
+  let layersOpen = $state(false);
   let view = $state<View>({ az: 180, alt: 90, fov: 186 });
   let chart: SkyChart | undefined = $state();
   let siteMap: SiteMap | undefined = $state();
@@ -266,6 +268,7 @@
 
   function showTab(t: typeof tab) {
     tab = t;
+    layersOpen = false;
     if (t !== 'sky') requestAnimationFrame(() => siteMap?.resize());
   }
 
@@ -401,6 +404,12 @@
   };
   const cycleTheme = () => (settings.theme = THEME_ORDER[(THEME_ORDER.indexOf(settings.theme) + 1) % 3]);
 </script>
+
+<svelte:window
+  onclick={(e) => {
+    if (layersOpen && !(e.target as Element).closest?.('.checks, .layers-btn')) layersOpen = false;
+  }}
+/>
 
 {#snippet basemapPicker()}
   <select class="dl-input" bind:value={prefs.basemap} aria-label="Background map">
@@ -576,11 +585,14 @@
     <div class="toolbar">
       <div class="tabs" role="tablist" aria-label="View">
         <button role="tab" aria-selected={tab === 'sky'} class:on={tab === 'sky'} onclick={() => showTab('sky')}>Sky</button>
-        <button role="tab" aria-selected={tab === 'map'} class:on={tab === 'map'} onclick={() => showTab('map')}>Dark sites map</button>
-        <button role="tab" aria-selected={tab === 'clouds'} class:on={tab === 'clouds'} onclick={() => showTab('clouds')}>Cloud map</button>
+        <button role="tab" aria-selected={tab === 'map'} class:on={tab === 'map'} onclick={() => showTab('map')}>Dark sites<span class="wide">&nbsp;map</span></button>
+        <button role="tab" aria-selected={tab === 'clouds'} class:on={tab === 'clouds'} onclick={() => showTab('clouds')}><span class="wide">Cloud map</span><span class="narrow">Clouds</span></button>
       </div>
+      {#if tab !== 'map'}
+        <button class="dl-btn layers-btn" class:on={layersOpen} aria-expanded={layersOpen} onclick={() => (layersOpen = !layersOpen)}>Layers ▾</button>
+      {/if}
       {#if tab === 'sky'}
-        <div class="layers">
+        <div class="layers checks" class:open={layersOpen}>
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.constellations} /> Constellations</label>
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.names} /> Names</label>
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.layers.milkyWay} /> Milky Way</label>
@@ -599,8 +611,8 @@
           <button class="dl-btn dl-btn--icon" onclick={() => chart?.zoom(1.5)} aria-label="Zoom out">−</button>
         </div>
       {:else if tab === 'clouds'}
-        <div class="layers">
-          {@render basemapPicker()}
+        <div class="layers">{@render basemapPicker()}</div>
+        <div class="layers checks" class:open={layersOpen}>
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.low} /> Low cloud</label>
           <label title="Mid and high cloud"><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.higher} /> Higher cloud</label>
           <label><input type="checkbox" autocomplete="off" bind:checked={prefs.cloudLayers.fog} /> Fog</label>
@@ -620,7 +632,8 @@
             href="https://www.lightpollutionmap.info/#zoom=10.00&lat={place.lat.toFixed(4)}&lon={place.lon.toFixed(4)}"
             target="_blank"
             rel="noopener"
-            title="The sky's brightness and the Bortle class at the place, from more sources, on lightpollutionmap.info">Light pollution map ↗</a
+            title="The sky's brightness and the Bortle class at the place, from more sources, on lightpollutionmap.info"
+            ><span class="wide">Light pollution map</span><span class="narrow">Sky glow</span> ↗</a
           >
         {/if}
       {/if}
@@ -659,8 +672,10 @@
         />
         {#if tab === 'map'}
           <p class="maplegend">
-            Lights of the Earth at night seen from space (NASA, VIIRS 2016): the light that brightens the sky. Look for a spot far from the bright patches, and
-            with the brightest towns away from the part of the sky to photograph. Click the map to move the place.
+            <span class="narrow">Night lights seen from space (NASA, 2016). Tap the map to move the place.</span>
+            <span class="wide">Lights of the Earth at night seen from space (NASA, VIIRS 2016): the light that brightens the sky. Look for a spot far from the bright patches, and
+            with the brightest towns away from the part of the sky to photograph. Click the map to move the place.</span
+            >
           </p>
         {:else}
           <CloudCard
@@ -911,6 +926,16 @@
   .layers select {
     height: 32px;
   }
+  .layers-btn,
+  .narrow {
+    display: none;
+  }
+  .layers-btn {
+    height: 32px;
+  }
+  .layers-btn.on {
+    border-color: var(--accent);
+  }
   .zoom {
     display: flex;
     gap: 6px;
@@ -1014,6 +1039,56 @@
     }
     .zoom {
       margin-left: 0;
+    }
+    /* The toolbar on a phone: the tabs with the layer menu's button or the sky-glow link beside them, then the rest. */
+    .toolbar {
+      position: relative;
+      gap: 8px 10px;
+    }
+    .tabs button {
+      padding: 6px 10px;
+    }
+    .wide {
+      display: none;
+    }
+    .narrow {
+      display: inline;
+    }
+    .layers-btn {
+      display: inline-flex;
+      align-items: center;
+      order: 1;
+      margin-left: auto;
+    }
+    .toolbar .external {
+      order: 1;
+    }
+    .toolbar > :not(.tabs, .layers-btn, .external) {
+      order: 2;
+    }
+    .checks {
+      display: none;
+      position: absolute;
+      top: calc(100% - 4px);
+      right: 8px;
+      z-index: 20;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 2px;
+      padding: 8px 12px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
+    }
+    .checks.open {
+      display: flex;
+    }
+    .checks label {
+      padding: 6px 0;
+    }
+    .maplegend {
+      right: 100px;
     }
   }
 </style>

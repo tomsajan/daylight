@@ -49,6 +49,26 @@
   const path = $derived(shown.map((p, i) => `${i ? 'L' : 'M'}${x(p.t).toFixed(1)},${y(Math.min(p.z, zMax + 300)).toFixed(1)}`).join(''));
   const clip = (z: number) => Math.max(zMin, Math.min(zMax, z));
 
+  /** Collapsed at first on a phone, where the card would cover half the map. */
+  let open = $state(typeof matchMedia === 'undefined' || !matchMedia('(max-width: 760px)').matches);
+
+  /** The answer in a few words, for the collapsed card. */
+  const short = $derived.by(() => {
+    if (!hour || !l) return loading ? 'Reading the air…' : 'No forecast';
+    if (l.verdict === 'clear') return l.cloudAbove ? 'No low cloud, but higher cloud' : 'No low cloud or fog';
+    if (l.verdict === 'deep') return 'Thick cloud, too deep to get above';
+    const what = l.verdict === 'valley' ? 'Valley fog risk' : hour.fog && l.cloud!.base <= modelGround + 30 ? 'Fog' : 'Low cloud';
+    const where =
+      ground >= l.line! + 100
+        ? 'place above it'
+        : ground >= l.line! - 150
+          ? 'place near its top'
+          : spot
+            ? `ground above it ${(spot.distance / 1000).toFixed(0)} km ${compassPoint(spot.bearing)}`
+            : 'place under it';
+    return `${what} to ${m(l.line!)} · ${where}`;
+  });
+
   const LEGEND: { id: CloudLayerId; name: string; colour: string }[] = [
     ...(['low', 'higher', 'fog', 'rain'] as GridLayer[]).map((id) => ({
       id,
@@ -58,8 +78,11 @@
   ];
 </script>
 
-<details class="card" open>
-  <summary>Above the fog? <span>{when}</span></summary>
+<details class="card" bind:open>
+  <summary>
+    <span class="title">Above the fog? <span>{when}</span></span>
+    {#if !open}<span class="short">{short}</span>{/if}
+  </summary>
   <div class="verdict">
     {#if loading && !hour}
       <p>Reading the air above the place…</p>
@@ -153,8 +176,35 @@
     cursor: pointer;
     font-weight: 600;
     font-size: 13px;
+    list-style: none;
+    position: relative;
+    padding-right: 18px;
   }
-  summary span {
+  summary::-webkit-details-marker {
+    display: none;
+  }
+  /* A chevron at the right: tap to fold or unfold. */
+  summary::after {
+    content: '';
+    position: absolute;
+    right: 3px;
+    top: 4px;
+    width: 6px;
+    height: 6px;
+    border-right: 2px solid var(--muted);
+    border-bottom: 2px solid var(--muted);
+    transform: rotate(45deg);
+  }
+  details[open] > summary::after {
+    top: 7px;
+    transform: rotate(-135deg);
+  }
+  .short {
+    display: block;
+    margin-top: 2px;
+    font-weight: normal;
+  }
+  .title > span {
     font-weight: normal;
     color: var(--muted);
     font-variant-numeric: tabular-nums;
@@ -240,8 +290,20 @@
   }
   @media (max-width: 760px) {
     .card {
-      width: 230px;
-      bottom: 24px;
+      left: 8px;
+      bottom: 8px;
+      width: auto;
+      max-width: calc(100% - 110px);
+      max-height: calc(100% - 16px);
+    }
+    summary {
+      padding: 4px 22px 4px 0;
+    }
+    summary::after {
+      top: 8px;
+    }
+    details[open] > summary::after {
+      top: 11px;
     }
   }
 </style>

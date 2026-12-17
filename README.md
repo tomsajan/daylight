@@ -140,6 +140,8 @@ Both:
   background map, to find a spot far from towns; click to move the place there. A link opens
   [lightpollutionmap.info](https://www.lightpollutionmap.info) at the place, for the sky's measured brightness.
 - **Night vision:** everything in red, to keep your eyes used to the dark.
+- **On a phone:** the layer switches fold into a "Layers" menu, and the cloud map's card into one line with the
+  answer (tap it for the profile), so the map keeps the screen.
 
 The core of the Milky Way counts from 10° up rather than the chosen altitude: it is photographed low over the
 landscape, and from mid-northern latitudes it never gets much higher.
