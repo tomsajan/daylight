@@ -112,6 +112,8 @@
   let basemap = $state(stored('daylight.eclipse.basemap') ?? 'streets');
   let layers = $state({ path: true, shadow: true, night: true });
   let follow = $state(false);
+  /** On a phone the layer switches fold into a menu under a "Layers" button. */
+  let layersOpen = $state(false);
   let sightLine = $state(stored('daylight.eclipse.sight') !== 'off');
   // Night shading off, or on with its twilight in bands or smooth (the globe designs' setting).
   const night = {
@@ -234,6 +236,12 @@
   const fly = (lat: number, lon: number, zoom: number) => mapView?.flyTo(lat, lon, zoom);
 </script>
 
+<svelte:window
+  onclick={(e) => {
+    if (layersOpen && !(e.target as Element).closest?.('.more, .layers-btn')) layersOpen = false;
+  }}
+/>
+
 <div class="app" data-theme={theme} style:--panel-width={panelWidth ? `${panelWidth}px` : undefined}>
   <aside class="panel" bind:this={panelEl}>
     <header>
@@ -325,6 +333,8 @@
           <option value={b.id}>{b.name}</option>
         {/each}
       </select>
+      <button class="dl-btn layers-btn" class:on={layersOpen} aria-expanded={layersOpen} onclick={() => (layersOpen = !layersOpen)}>Layers ▾</button>
+      <div class="more" class:open={layersOpen}>
       <label><input type="checkbox" autocomplete="off" bind:checked={layers.path} /> {lunar ? 'Visibility' : 'Path'}</label>
       <label><input type="checkbox" autocomplete="off" bind:checked={layers.shadow} /> {lunar ? 'Moon now' : 'Shadow now'}</label>
       <select class="dl-input" bind:value={night.get, night.set} aria-label="Night shading">
@@ -336,6 +346,7 @@
       <label title="A line from the place towards the {lunar ? 'Moon' : 'Sun'} at the chosen time">
         <input type="checkbox" autocomplete="off" bind:checked={sightLine} /> Line to the {lunar ? 'Moon' : 'Sun'}
       </label>
+      </div>
       {#if needsKey}
         <form
           class="key"
@@ -514,6 +525,17 @@
   .tools > * {
     pointer-events: auto;
   }
+  /* Only a wrapper on a wide screen: its switches sit in the row with the rest. */
+  .more {
+    display: contents;
+  }
+  .layers-btn {
+    display: none;
+    height: 32px;
+  }
+  .layers-btn.on {
+    border-color: var(--accent);
+  }
   .tools label {
     background: color-mix(in srgb, var(--surface) 88%, transparent);
     padding: 4px 8px;
@@ -611,8 +633,37 @@
     .tools {
       right: 50px;
     }
-    .tools label:not(:first-of-type) {
+    .layers-btn {
+      display: inline-flex;
+      align-items: center;
+    }
+    .more {
       display: none;
+      position: absolute;
+      top: 44px;
+      left: 0;
+      z-index: 5;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 4px;
+      padding: 8px 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: var(--surface);
+      box-shadow: 0 6px 20px rgb(0 0 0 / 0.4);
+    }
+    .more.open {
+      display: flex;
+    }
+    .more label {
+      padding: 6px 4px;
+      background: none;
+    }
+    /* The key, smaller, and clear of the scale at the right. */
+    .legend {
+      right: 100px;
+      gap: 2px 10px;
+      font-size: 11px;
     }
   }
 </style>

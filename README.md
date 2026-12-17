@@ -90,6 +90,7 @@ Both:
   map: move the marker and see what the hills do.
 - In the sky picture, the horizon when the Sun or Moon is low, with the terrain's skyline; a slider sets how much
   the ground hides what is below it.
+- On a phone the map's switches fold into a "Layers" menu.
 - The panel can be dragged wider for a bigger sky picture. A link keeps the eclipse, the place and the time, e.g.
   [the 2027 eclipse from Luxor](https://daylight.tomsa.xyz/designs/eclipse/?p=Luxor~Egypt~25.6870~32.6390&t=2027-08-02T10:05Z#2027-08-02).
 

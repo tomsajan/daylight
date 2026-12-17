@@ -141,6 +141,10 @@
     });
     m.addControl(new NavigationControl({ visualizePitch: true }), 'top-right');
     m.addControl(new ScaleControl({ unit: 'metric' }), 'bottom-right');
+    // On a phone the credits start folded to their ⓘ, as they would take a row of the map.
+    m.once('load', () => {
+      if (container.clientWidth < 640) container.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+    });
     m.on('style.load', () => {
       m.setProjection({ type: 'globe' });
       addLayer(m);
