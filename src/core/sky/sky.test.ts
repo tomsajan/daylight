@@ -295,6 +295,12 @@ describe('meteor showers', () => {
     expect(peakNear(GEM, Date.UTC(2027, 0, 10))).toBeGreaterThan(Date.UTC(2027, 11, 1));
   });
 
+  it('times the Quadrantids of 2027 as the IMO does: 4 January, 03:25 UT', () => {
+    // IMO Meteor Shower Calendar 2027: maximum January 4, 03h 25m UT (λ = 283.15°, J2000).
+    const peak = peakNear(SHOWER_BY_ID.get('QUA')!, Date.UTC(2026, 11, 20));
+    expect(Math.abs(peak - Date.UTC(2027, 0, 4, 3, 25))).toBeLessThan(10 * 60_000);
+  });
+
   it('has the Perseids active across the new year of the Sun, and the Quadrantids too', () => {
     const QUA = SHOWER_BY_ID.get('QUA')!;
     expect(isActive(QUA, 280)).toBe(true);
@@ -337,7 +343,8 @@ describe('meteor showers', () => {
     // 00:00 to 04:00 local, which is 23:00 to 03:00 UTC.
     expect(hour === 23 || hour <= 3).toBe(true);
     expect(alt[b]).toBeGreaterThan(60);
-    expect(rate[b]).toBeGreaterThan(100);
+    // The peak comes the afternoon after (14 December, about 14h UT), so a little short of the ZHR.
+    expect(rate[b]).toBeGreaterThan(80);
     // Nothing at noon.
     expect(rate[0]).toBe(0);
     const best = bestOfSpan(GEM, SITE, night.start, night.end, 6.5);

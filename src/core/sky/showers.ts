@@ -9,7 +9,7 @@
  * The hourly rate seen by one observer: HR = ZHR · sin(radiant altitude) · r^(LM − 6.5), where LM
  * is the faintest star the sky shows (the place's best, less twilight and moonlight).
  */
-import { Body, Ecliptic, GeoVector } from 'astronomy-engine';
+import { Body, GeoVector, RotateVector, Rotation_EQJ_ECL } from 'astronomy-engine';
 import { astroTime, bodyLight, sinAltitude, skyFrame, type Frame, type Site, type Vec3 } from './frame';
 import { unitVector } from './catalog';
 import { moonTrack } from './night';
@@ -64,10 +64,16 @@ export const SHOWERS: Shower[] = [
 
 export const SHOWER_BY_ID = new Map(SHOWERS.map((s) => [s.id, s]));
 
-/** The Sun's ecliptic longitude, J2000, degrees, at an instant. */
+const EQJ_ECL = Rotation_EQJ_ECL();
+
+/**
+ * The Sun's ecliptic longitude, J2000, degrees, at an instant. On the mean ecliptic and equinox of
+ * J2000, as the IMO's peaks are: measured from the equinox of date instead, it runs ahead by the
+ * precession since 2000 (0.38° in 2027), which would put every peak about 9 hours early.
+ */
 export function solarLongitude(ms: number): number {
-  const e = Ecliptic(GeoVector(Body.Sun, astroTime(ms), true));
-  return ((e.elon % 360) + 360) % 360;
+  const v = RotateVector(EQJ_ECL, GeoVector(Body.Sun, astroTime(ms), true));
+  return (((Math.atan2(v.y, v.x) * DEG) % 360) + 360) % 360;
 }
 
 /** Signed difference a − b, wrapped into −180…180. */
